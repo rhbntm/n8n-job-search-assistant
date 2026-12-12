@@ -1,0 +1,137 @@
+{
+  "name": "n8n job tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "getAll",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "YOUR_NOTION_DATA_SOURCE_ID",
+          "mode": "list",
+          "cachedResultName": "Applications",
+          "cachedResultUrl": ""
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        224,
+        0
+      ],
+      "id": "91ed9d9a-802c-4b84-889c-9d0d94ed27b0",
+      "name": "Get many database pages"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst today = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Manila',\n}).format(new Date());\n\nfunction getText(value) {\n  if (!value) return '';\n  if (typeof value === 'string') return value;\n\n  if (Array.isArray(value)) {\n    return value.map(getText).filter(Boolean).join('');\n  }\n\n  if (typeof value === 'object') {\n    return getText(\n      value.title ??\n      value.rich_text ??\n      value.select ??\n      value.status ??\n      value.plain_text ??\n      value.name ??\n      value.text?.content ??\n      ''\n    );\n  }\n\n  return '';\n}\n\nfunction getDate(value) {\n  if (!value) return '';\n  if (typeof value === 'string') return value;\n  return value.start ?? value.date?.start ?? '';\n}\n\nconst followUps = items\n  .map(item => {\n    const page = item.json;\n\n    const company = getText(page.property_company_program)\n      || 'Unnamed application';\n\n    const role = getText(page.property_role);\n    const nextAction = getText(page.property_next_action);\n    const followUpDate = getDate(page.property_next_follow_up);\n\n    if (!followUpDate) return null;\n\n    const daysUntil = Math.round(\n      (Date.parse(followUpDate + 'T00:00:00Z') -\n       Date.parse(today + 'T00:00:00Z')) / 86400000\n    );\n\n    if (daysUntil > 7) return null;\n\n    return { company, role, nextAction, followUpDate, daysUntil };\n  })\n  .filter(Boolean)\n  .sort((a, b) => a.daysUntil - b.daysUntil);\n\nconst sections = [\n  ['OVERDUE', followUps.filter(f => f.daysUntil < 0)],\n  ['DUE TODAY', followUps.filter(f => f.daysUntil === 0)],\n  ['UPCOMING (NEXT 7 DAYS)', followUps.filter(f => f.daysUntil > 0)],\n];\n\nconst message = sections\n  .filter(([_, entries]) => entries.length)\n  .map(([title, entries]) =>\n    title + '\\n' + entries.map(f =>\n      `• ${f.company} (${f.role})\\n  ${f.daysUntil < 0\n        ? `${Math.abs(f.daysUntil)} day(s) overdue`\n        : f.daysUntil === 0 ? 'Today' : `In ${f.daysUntil} day(s)`} — ${f.followUpDate}\\n  Action: ${f.nextAction || 'No action specified'}`\n    ).join('\\n')\n  )\n  .join('\\n\\n');\n\nreturn [{\n  json: {\n    message: `Job Search Daily Briefing — ${today}\\n\\n${message || 'No follow-ups due or upcoming within the next 7 days.'}`,\n    followUpCount: followUps.length,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "c62cdc75-ad13-4eea-ad38-b42e834395e6",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_DISCORD_WEBHOOK_URL",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "={{ $json.message }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "16c9bb41-9c0b-44e2-b681-89b3500853c9",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 12
+            }
+          ]
+        },
+        "misfirePolicy": "coalesce_owner"
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ccaecd29-7e71-411e-afcf-cc5c8f693b1e",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Get many database pages": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get many database pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "0a12acec-a7ca-4db8-8f9d-5c295b70d3e9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c766ffbf6e1cb75a7fc16bfa2ceec89782cd1eed33eeaaaa7acf8362b0236dac"
+  },
+  "nodeGroups": [],
+  "id": "KWV43UsBNdTcpUzn",
+  "tags": []
+}

@@ -1,0 +1,14 @@
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Local dependencies and generated files
+node_modules/
+.n8n/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
