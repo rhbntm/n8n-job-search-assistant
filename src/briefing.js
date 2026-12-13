@@ -94,6 +94,34 @@ function getDaysUntil(date, today) {
   return Math.round((target - current) / 86400000);
 }
 
+
+function getBusinessDaysElapsed(startDate, endDate) {
+  if (!startDate || !endDate) return 0;
+
+  const start = new Date(`${startDate.slice(0, 10)}T00:00:00Z`);
+  const end = new Date(`${endDate.slice(0, 10)}T00:00:00Z`);
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return 0;
+  }
+
+  let count = 0;
+  const current = new Date(start);
+  current.setUTCDate(current.getUTCDate() + 1);
+
+  while (current <= end) {
+    const day = current.getUTCDay();
+
+    if (day !== 0 && day !== 6) {
+      count++;
+    }
+
+    current.setUTCDate(current.getUTCDate() + 1);
+  }
+
+  return count;
+}
+
 function buildApplicationSummary(pages) {
   const counts = Object.fromEntries(
     STATUSES.map(status => [status, 0])
@@ -235,6 +263,59 @@ function buildMissingFollowUpSummary(pages) {
 }
 
 
+function buildStaleApplicationsSummary(pages, today) {
+  const closedStatuses = new Set([
+    "Offer accepted",
+    "Offer declined",
+    "Rejected",
+    "Withdrawn / closed",
+    "Did not reply",
+  ]);
+
+  const staleApplications = pages
+    .map(page => {
+      const properties = page.properties;
+      const status = getText(properties["Status"]);
+
+      if (closedStatuses.has(status)) return null;
+
+      const lastContact = getDate(properties["Last Contact"]);
+      const applicationDate = getDate(properties["Application Date"]);
+      const referenceDate = lastContact || applicationDate;
+
+      if (!referenceDate) return null;
+
+      const businessDays = getBusinessDaysElapsed(
+        referenceDate,
+        today
+      );
+
+      if (businessDays < 7) return null;
+
+      return {
+        company:
+          getText(properties["Company / Program"]) || "Unnamed application",
+        role: getText(properties["Role"]) || "Role not specified",
+        status: status || "Status missing",
+        referenceDate,
+        businessDays,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.businessDays - a.businessDays);
+
+  if (staleApplications.length === 0) {
+    return "No active applications have been inactive for 7 or more business days.";
+  }
+
+  return [
+    `Stale applications: ${staleApplications.length}`,
+    ...staleApplications.map(item =>
+      `• ${item.company} — ${item.role}\n  Status: ${item.status}\n  Last update: ${item.referenceDate} (${item.businessDays} business days ago)`
+    ),
+  ].join("\n\n");
+}
+
 
 async function sendToDiscord(embeds, today) {
   const response = await fetch(DISCORD_WEBHOOK_URL, {
@@ -264,6 +345,7 @@ async function main() {
   const applicationSummary = buildApplicationSummary(pages);
   const followUpSummary = buildFollowUpSummary(pages, today);
   const missingFollowUpSummary = buildMissingFollowUpSummary(pages);
+  const staleApplicationsSummary = buildStaleApplicationsSummary(pages, today);
 
   const embeds = [
     {
@@ -277,6 +359,10 @@ async function main() {
     {
       title: "MISSING FOLLOW-UP DATES",
       description: missingFollowUpSummary,
+    },
+    {
+      title: "STALE APPLICATIONS (7+ BUSINESS DAYS)",
+      description: staleApplicationsSummary,
     },
   ];
 
