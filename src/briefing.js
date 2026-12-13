@@ -1,0 +1,177 @@
+
+const NOTION_API_KEY = process.env.NOTION_API_KEY;
+const NOTION_DATA_SOURCE_ID = process.env.NOTION_DATA_SOURCE_ID;
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
+
+if (!NOTION_API_KEY || !NOTION_DATA_SOURCE_ID || !DISCORD_WEBHOOK_URL) {
+  throw new Error("Missing required environment variables.");
+}
+
+const NOTION_VERSION = "2025-09-03";
+const TIME_ZONE = "Asia/Manila";
+
+async function getAllApplications() {
+  const pages = [];
+  let nextCursor = undefined;
+
+  do {
+    const response = await fetch(
+      `https://api.notion.com/v1/data_sources/${NOTION_DATA_SOURCE_ID}/query`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${NOTION_API_KEY}`,
+          "Notion-Version": NOTION_VERSION,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          page_size: 100,
+          ...(nextCursor ? { start_cursor: nextCursor } : {}),
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `Notion API error (${response.status}): ${await response.text()}`
+      );
+    }
+
+    const data = await response.json();
+    pages.push(...data.results);
+    nextCursor = data.has_more ? data.next_cursor : undefined;
+  } while (nextCursor);
+
+  return pages;
+}
+
+function getText(property) {
+  if (!property) return "";
+
+  const value = property[property.type];
+
+  if (Array.isArray(value)) {
+    return value
+      .map(item => item.plain_text ?? item.name ?? item.text?.content ?? "")
+      .join("");
+  }
+
+  if (value && typeof value === "object") {
+    return value.name ?? value.plain_text ?? value.content ?? "";
+  }
+
+  return typeof value === "string" ? value : "";
+}
+
+function getDate(property) {
+  if (!property) return "";
+  return property.date?.start ?? "";
+}
+
+function getManilaToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+  }).format(new Date());
+}
+
+function getDaysUntil(date, today) {
+  const target = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
+  const current = Date.parse(`${today}T00:00:00Z`);
+  return Math.round((target - current) / 86400000);
+}
+
+function buildBriefing(pages, today) {
+  const followUps = pages
+    .map(page => {
+      const properties = page.properties;
+
+      const company =
+        getText(properties["Company / Program"]) || "Unnamed application";
+
+      const role = getText(properties["Role"]);
+      const nextAction = getText(properties["Next Action"]);
+      const followUpDate = getDate(properties["Next Follow-up"]);
+
+      if (!followUpDate) return null;
+
+      const daysUntil = getDaysUntil(followUpDate, today);
+
+      if (daysUntil > 7) return null;
+
+      return {
+        company,
+        role,
+        nextAction,
+        followUpDate,
+        daysUntil,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.daysUntil - b.daysUntil);
+
+  const sections = [
+    ["OVERDUE", followUps.filter(item => item.daysUntil < 0)],
+    ["DUE TODAY", followUps.filter(item => item.daysUntil === 0)],
+    ["UPCOMING (NEXT 7 DAYS)", followUps.filter(item => item.daysUntil > 0)],
+  ];
+
+  const message = sections
+    .filter(([, entries]) => entries.length > 0)
+    .map(([title, entries]) => {
+      const lines = entries.map(item => {
+        const timing =
+          item.daysUntil < 0
+            ? `${Math.abs(item.daysUntil)} day(s) overdue`
+            : item.daysUntil === 0
+              ? "Today"
+              : `In ${item.daysUntil} day(s)`;
+
+        return [
+          `• ${item.company} (${item.role})`,
+          `  ${timing} — ${item.followUpDate}`,
+          `  Action: ${item.nextAction || "No action specified"}`,
+        ].join("\n");
+      });
+
+      return `${title}\n${lines.join("\n")}`;
+    })
+    .join("\n\n");
+
+  return {
+    message: `Job Search Daily Briefing — ${today}\n\n${
+      message || "No follow-ups due or upcoming within the next 7 days."
+    }`,
+    followUpCount: followUps.length,
+  };
+}
+
+async function sendToDiscord(message) {
+  const response = await fetch(DISCORD_WEBHOOK_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ content: message }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Discord webhook error (${response.status}): ${await response.text()}`
+    );
+  }
+}
+
+async function main() {
+  const today = getManilaToday();
+  const pages = await getAllApplications();
+  const briefing = buildBriefing(pages, today);
+
+  await sendToDiscord(briefing.message);
+
+  console.log(`Briefing sent. Follow-ups found: ${briefing.followUpCount}`);
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
