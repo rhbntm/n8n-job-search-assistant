@@ -189,6 +189,49 @@ function buildFollowUpSummary(pages, today) {
   return message || "No follow-ups due or upcoming within the next 7 days.";
 }
 
+
+function buildMissingFollowUpSummary(pages) {
+  const closedStatuses = new Set([
+    "Offer accepted",
+    "Offer declined",
+    "Rejected",
+    "Withdrawn / closed",
+    "Did not reply",
+  ]);
+
+  const missing = pages
+    .filter(page => {
+      const properties = page.properties;
+      const status = getText(properties["Status"]);
+      const followUpDate = getDate(properties["Next Follow-up"]);
+
+      return !followUpDate && !closedStatuses.has(status);
+    })
+    .map(page => {
+      const properties = page.properties;
+
+      return {
+        company:
+          getText(properties["Company / Program"]) || "Unnamed application",
+        role: getText(properties["Role"]) || "Role not specified",
+        status: getText(properties["Status"]) || "Status missing",
+      };
+    });
+
+  if (missing.length === 0) {
+    return "All active applications have a follow-up date.";
+  }
+
+  const lines = missing.map(item =>
+    `• ${item.company} (${item.role})\n  Status: ${item.status}`
+  );
+
+  return [
+    `Applications missing follow-up dates: ${missing.length}`,
+    ...lines,
+  ].join("\n");
+}
+
 async function sendToDiscord(message) {
   const response = await fetch(DISCORD_WEBHOOK_URL, {
     method: "POST",
@@ -211,12 +254,15 @@ async function main() {
 
   const applicationSummary = buildApplicationSummary(pages);
   const followUpSummary = buildFollowUpSummary(pages, today);
+  const missingFollowUpSummary = buildMissingFollowUpSummary(pages);
 
   const message = [
     `JOB SEARCH DAILY BRIEFING — ${today}`,
     applicationSummary,
     "FOLLOW-UP OVERVIEW",
     followUpSummary,
+    "MISSING FOLLOW-UP DATES",
+    missingFollowUpSummary,
   ].join("\n\n");
 
   await sendToDiscord(message);
