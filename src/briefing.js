@@ -10,9 +10,24 @@ if (!NOTION_API_KEY || !NOTION_DATA_SOURCE_ID || !DISCORD_WEBHOOK_URL) {
 const NOTION_VERSION = "2025-09-03";
 const TIME_ZONE = "Asia/Manila";
 
+const STATUSES = [
+  "Draft prepared — not confirmed sent",
+  "Submission unconfirmed",
+  "Submitted — awaiting response",
+  "Interview invited / scheduling",
+  "Interview completed",
+  "Offer received",
+  "Offer accepted",
+  "Offer declined",
+  "Rejected",
+  "Withdrawn / closed",
+  "Status to confirm",
+  "Did not reply",
+];
+
 async function getAllApplications() {
   const pages = [];
-  let nextCursor = undefined;
+  let nextCursor;
 
   do {
     const response = await fetch(
@@ -64,8 +79,7 @@ function getText(property) {
 }
 
 function getDate(property) {
-  if (!property) return "";
-  return property.date?.start ?? "";
+  return property?.date?.start ?? "";
 }
 
 function getManilaToday() {
@@ -80,7 +94,39 @@ function getDaysUntil(date, today) {
   return Math.round((target - current) / 86400000);
 }
 
-function buildBriefing(pages, today) {
+function buildApplicationSummary(pages) {
+  const counts = Object.fromEntries(
+    STATUSES.map(status => [status, 0])
+  );
+
+  let unclassified = 0;
+
+  for (const page of pages) {
+    const status = getText(page.properties["Status"]);
+
+    if (Object.hasOwn(counts, status)) {
+      counts[status]++;
+    } else {
+      unclassified++;
+    }
+  }
+
+  const lines = STATUSES.map(
+    status => `• ${status}: ${counts[status]}`
+  );
+
+  if (unclassified > 0) {
+    lines.push(`• Unclassified / missing status: ${unclassified}`);
+  }
+
+  return [
+    "APPLICATION PIPELINE",
+    `Total applications: ${pages.length}`,
+    ...lines,
+  ].join("\n");
+}
+
+function buildFollowUpSummary(pages, today) {
   const followUps = pages
     .map(page => {
       const properties = page.properties;
@@ -112,7 +158,10 @@ function buildBriefing(pages, today) {
   const sections = [
     ["OVERDUE", followUps.filter(item => item.daysUntil < 0)],
     ["DUE TODAY", followUps.filter(item => item.daysUntil === 0)],
-    ["UPCOMING (NEXT 7 DAYS)", followUps.filter(item => item.daysUntil > 0)],
+    [
+      "UPCOMING (NEXT 7 DAYS)",
+      followUps.filter(item => item.daysUntil > 0),
+    ],
   ];
 
   const message = sections
@@ -127,7 +176,7 @@ function buildBriefing(pages, today) {
               : `In ${item.daysUntil} day(s)`;
 
         return [
-          `• ${item.company} (${item.role})`,
+          `• ${item.company} (${item.role || "Role not specified"})`,
           `  ${timing} — ${item.followUpDate}`,
           `  Action: ${item.nextAction || "No action specified"}`,
         ].join("\n");
@@ -137,12 +186,7 @@ function buildBriefing(pages, today) {
     })
     .join("\n\n");
 
-  return {
-    message: `Job Search Daily Briefing — ${today}\n\n${
-      message || "No follow-ups due or upcoming within the next 7 days."
-    }`,
-    followUpCount: followUps.length,
-  };
+  return message || "No follow-ups due or upcoming within the next 7 days.";
 }
 
 async function sendToDiscord(message) {
@@ -164,11 +208,20 @@ async function sendToDiscord(message) {
 async function main() {
   const today = getManilaToday();
   const pages = await getAllApplications();
-  const briefing = buildBriefing(pages, today);
 
-  await sendToDiscord(briefing.message);
+  const applicationSummary = buildApplicationSummary(pages);
+  const followUpSummary = buildFollowUpSummary(pages, today);
 
-  console.log(`Briefing sent. Follow-ups found: ${briefing.followUpCount}`);
+  const message = [
+    `JOB SEARCH DAILY BRIEFING — ${today}`,
+    applicationSummary,
+    "FOLLOW-UP OVERVIEW",
+    followUpSummary,
+  ].join("\n\n");
+
+  await sendToDiscord(message);
+
+  console.log(`Briefing sent. Applications: ${pages.length}`);
 }
 
 main().catch(error => {
