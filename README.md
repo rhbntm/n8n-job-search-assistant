@@ -1,49 +1,66 @@
-# n8n Job Search Assistant
+# Job Search Assistant
 
-A self-hosted n8n workflow that monitors internship and job application follow-ups and sends a daily briefing to Discord.
-
-## Overview
-
-The workflow retrieves application records from a Notion database, identifies follow-ups that are overdue, due today, or coming up within the next seven days, and sends a formatted summary to a Discord channel.
-
-## Workflow Architecture
-
-```text
-Schedule Trigger
-      ↓
-Notion — Get Application Pages
-      ↓
-Code — Process Follow-ups
-      ↓
-HTTP Request — Send Discord Message
-```
+A GitHub Actions automation that checks internship and job application follow-ups in Notion and sends a daily briefing to Discord.
 
 ## Features
 
-- Daily automated briefing at 12:00 PM.
-- Asia/Manila timezone support.
+- Daily automated briefing at 12:00 PM Philippine time.
 - Identifies overdue follow-ups.
 - Identifies follow-ups due today.
 - Identifies upcoming follow-ups within seven days.
 - Includes company, role, follow-up date, and next action.
 - Sends notifications through a Discord webhook.
-- Reads application records without modifying them.
+- Supports manual execution through GitHub Actions.
+- Reads Notion records without modifying them.
+
+## Architecture
+
+```text
+GitHub Actions (Scheduled Trigger)
+          |
+          v
+    JavaScript Script
+          |
+          v
+      Notion API
+          |
+          v
+  Follow-up Processing
+          |
+          v
+     Discord Webhook
+```
 
 ## Tech Stack
 
-- [n8n](https://n8n.io/) — Workflow automation
-- [Notion](https://www.notion.so/) — Application tracking database
-- [Discord](https://discord.com/) — Notifications
-- JavaScript — Follow-up processing and message formatting
+- GitHub Actions — Scheduled execution
+- JavaScript (Node.js 20) — Processing and API integration
+- Notion API — Application data retrieval
+- Discord Webhooks — Notifications
+
+## Project Structure
+
+```text
+.
+├── .github/
+│   └── workflows/
+│       └── daily-briefing.yml
+├── src/
+│   └── briefing.js
+├── workflow.json
+├── .gitignore
+└── README.md
+```
+
+`workflow.json` preserves the original n8n implementation for reference.
 
 ## Requirements
 
-- A running n8n instance.
-- A Notion integration with access to your Applications database.
-- A Discord server and channel with a webhook.
-- An Applications database containing the required properties.
+- GitHub repository with Actions enabled.
+- Notion integration with access to the Applications data source.
+- Discord server with a configured webhook.
 
-### Expected Notion Properties
+### Required Notion Properties
 
 | Property | Purpose |
 |---|---|
@@ -52,25 +69,34 @@ HTTP Request — Send Discord Message
 | Next Action | Planned follow-up action |
 | Next Follow-up | Follow-up date |
 
-The workflow expects the corresponding n8n output fields to be `property_company_program`, `property_role`, `property_next_action`, and `property_next_follow_up`.
+## GitHub Secrets
 
-## Setup
+Configure these under **Settings → Secrets and variables → Actions**:
 
-1. Import `workflow.json` into your n8n instance.
-2. Configure your own Notion API credentials.
-3. Select your Applications data source.
-4. Create a Discord webhook and configure the HTTP Request node.
-5. Set the workflow timezone to `Asia/Manila`.
-6. Activate the workflow.
+| Secret | Description |
+|---|---|
+| `NOTION_API_KEY` | Notion integration secret |
+| `NOTION_DATA_SOURCE_ID` | Applications data source ID |
+| `DISCORD_WEBHOOK_URL` | Discord webhook URL |
 
-**Security:** Never commit actual Discord webhook URLs, API credentials, or private application records. Configure your own credentials after importing the workflow.
+Never commit actual credentials, webhook URLs, or private application records.
 
 ## Schedule
 
-The workflow is configured to run daily at 12:00 PM Philippine time.
+The workflow uses this cron expression:
+
+`0 4 * * *`
+
+This corresponds to 12:00 PM daily in the Asia/Manila timezone (UTC+8).
+
+GitHub Actions uses UTC for scheduled workflows.
+
+## Manual Execution
+
+1. Open the repository's Actions tab.
+2. Select Daily Job Search Briefing.
+3. Click Run workflow.
 
 ## Project Status
 
-The initial workflow has been configured, activated, and tested with Discord notifications.
-
-This project is intended as a personal job-search automation tool and a practical demonstration of API integration and workflow automation.
+The GitHub Actions implementation has been manually tested successfully. Daily scheduled execution is configured.
