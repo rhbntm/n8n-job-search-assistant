@@ -190,6 +190,7 @@ function buildFollowUpSummary(pages, today) {
 }
 
 
+
 function buildMissingFollowUpSummary(pages) {
   const closedStatuses = new Set([
     "Offer accepted",
@@ -199,46 +200,52 @@ function buildMissingFollowUpSummary(pages) {
     "Did not reply",
   ]);
 
-  const missing = pages
-    .filter(page => {
-      const properties = page.properties;
-      const status = getText(properties["Status"]);
-      const followUpDate = getDate(properties["Next Follow-up"]);
+  const groups = {};
 
-      return !followUpDate && !closedStatuses.has(status);
-    })
-    .map(page => {
-      const properties = page.properties;
+  for (const page of pages) {
+    const properties = page.properties;
+    const status = getText(properties["Status"]) || "Status missing";
+    const followUpDate = getDate(properties["Next Follow-up"]);
 
-      return {
-        company:
-          getText(properties["Company / Program"]) || "Unnamed application",
-        role: getText(properties["Role"]) || "Role not specified",
-        status: getText(properties["Status"]) || "Status missing",
-      };
-    });
+    if (followUpDate || closedStatuses.has(status)) continue;
 
-  if (missing.length === 0) {
+    const company =
+      getText(properties["Company / Program"]) || "Unnamed application";
+
+    const role = getText(properties["Role"]) || "Role not specified";
+
+    if (!groups[status]) {
+      groups[status] = [];
+    }
+
+    groups[status].push(`• ${company} — ${role}`);
+  }
+
+  const entries = Object.entries(groups);
+
+  if (entries.length === 0) {
     return "All active applications have a follow-up date.";
   }
 
-  const lines = missing.map(item =>
-    `• ${item.company} (${item.role})\n  Status: ${item.status}`
-  );
-
-  return [
-    `Applications missing follow-up dates: ${missing.length}`,
-    ...lines,
-  ].join("\n");
+  return entries
+    .map(([status, applications]) =>
+      `**${status} (${applications.length})**\n${applications.join("\n")}`
+    )
+    .join("\n\n");
 }
 
-async function sendToDiscord(message) {
+
+
+async function sendToDiscord(embeds, today) {
   const response = await fetch(DISCORD_WEBHOOK_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ content: message }),
+    body: JSON.stringify({
+      content: `JOB SEARCH DAILY BRIEFING — ${today}`,
+      embeds,
+    }),
   });
 
   if (!response.ok) {
@@ -248,6 +255,8 @@ async function sendToDiscord(message) {
   }
 }
 
+
+
 async function main() {
   const today = getManilaToday();
   const pages = await getAllApplications();
@@ -256,16 +265,22 @@ async function main() {
   const followUpSummary = buildFollowUpSummary(pages, today);
   const missingFollowUpSummary = buildMissingFollowUpSummary(pages);
 
-  const message = [
-    `JOB SEARCH DAILY BRIEFING — ${today}`,
-    applicationSummary,
-    "FOLLOW-UP OVERVIEW",
-    followUpSummary,
-    "MISSING FOLLOW-UP DATES",
-    missingFollowUpSummary,
-  ].join("\n\n");
+  const embeds = [
+    {
+      title: "APPLICATION PIPELINE",
+      description: applicationSummary,
+    },
+    {
+      title: "FOLLOW-UP OVERVIEW",
+      description: followUpSummary,
+    },
+    {
+      title: "MISSING FOLLOW-UP DATES",
+      description: missingFollowUpSummary,
+    },
+  ];
 
-  await sendToDiscord(message);
+  await sendToDiscord(embeds, today);
 
   console.log(`Briefing sent. Applications: ${pages.length}`);
 }
@@ -274,3 +289,4 @@ main().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
+
