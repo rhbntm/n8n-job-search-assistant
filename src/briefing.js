@@ -111,9 +111,33 @@ function getText(property) {
   return typeof value === "string" ? value : "";
 }
 
-function getDate(property) {
-  return property?.date?.start ?? "";
+
+function getDate(property, propertyName) {
+  const value = property?.date?.start;
+
+  if (!value) return "";
+
+  const datePart = value.slice(0, 10);
+
+  const parsedDate = new Date(`${datePart}T00:00:00Z`);
+
+  const isValid =
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}/.test(value) &&
+    !Number.isNaN(Date.parse(value)) &&
+    !Number.isNaN(parsedDate.getTime()) &&
+    parsedDate.toISOString().slice(0, 10) === datePart;
+
+  if (!isValid) {
+    console.warn(
+      `Invalid date in Notion property "${propertyName}". Treating it as missing.`
+    );
+    return "";
+  }
+
+  return value;
 }
+
 
 function getManilaToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -192,7 +216,10 @@ function buildFollowUpSummary(pages, today) {
 
       const role = getText(properties["Role"]);
       const nextAction = getText(properties["Next Action"]);
-      const followUpDate = getDate(properties["Next Follow-up"]);
+      const followUpDate = getDate(
+        properties["Next Follow-up"],
+        "Next Follow-up",
+      );
 
       if (!followUpDate) return null;
 
@@ -256,7 +283,10 @@ function buildMissingFollowUpSummary(pages) {
   for (const page of pages) {
     const properties = page.properties;
     const status = getText(properties["Status"]) || "Status missing";
-    const followUpDate = getDate(properties["Next Follow-up"]);
+    const followUpDate = getDate(
+      properties["Next Follow-up"],
+      "Next Follow-up"
+    );
 
     if (followUpDate || closedStatuses.has(status)) continue;
 
@@ -302,8 +332,15 @@ function buildStaleApplicationsSummary(pages, today) {
 
       if (closedStatuses.has(status)) return null;
 
-      const lastContact = getDate(properties["Last Contact"]);
-      const applicationDate = getDate(properties["Application Date"]);
+      const lastContact = getDate(
+        properties["Last Contact"],
+        "Last Contact"
+      );
+
+      const applicationDate = getDate(
+        properties["Application Date"],
+        "Application Date"
+      );
       const referenceDate = lastContact || applicationDate;
 
       if (!referenceDate) return null;
