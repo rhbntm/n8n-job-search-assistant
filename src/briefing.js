@@ -1,4 +1,3 @@
-
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
 const NOTION_DATA_SOURCE_ID = process.env.NOTION_DATA_SOURCE_ID;
 const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
@@ -43,16 +42,50 @@ async function getAllApplications() {
           page_size: 100,
           ...(nextCursor ? { start_cursor: nextCursor } : {}),
         }),
-      }
+      },
     );
 
     if (!response.ok) {
       throw new Error(
-        `Notion API error (${response.status}): ${await response.text()}`
+        `Notion API error (${response.status}): ${await response.text()}`,
       );
     }
 
     const data = await response.json();
+
+    // Validate the API response structure.
+    if (!data || !Array.isArray(data.results)) {
+      throw new Error("Invalid Notion API response: expected a results array.");
+    }
+
+    if (typeof data.has_more !== "boolean") {
+      throw new Error(
+        "Invalid Notion API response: has_more must be a boolean.",
+      );
+    }
+
+    // Validate individual application records.
+    for (const [index, page] of data.results.entries()) {
+      if (
+        !page ||
+        typeof page !== "object" ||
+        !page.properties ||
+        typeof page.properties !== "object" ||
+        Array.isArray(page.properties)
+      ) {
+        throw new Error(
+          `Invalid Notion application record at batch index ${index}.`,
+        );
+      }
+    }
+
+    // Prevent incomplete pagination.
+    if (data.has_more && !data.next_cursor) {
+      throw new Error(
+        "Notion pagination error: has_more is true but next_cursor is missing.",
+      );
+    }
+
     pages.push(...data.results);
     nextCursor = data.has_more ? data.next_cursor : undefined;
   } while (nextCursor);
@@ -67,7 +100,7 @@ function getText(property) {
 
   if (Array.isArray(value)) {
     return value
-      .map(item => item.plain_text ?? item.name ?? item.text?.content ?? "")
+      .map((item) => item.plain_text ?? item.name ?? item.text?.content ?? "")
       .join("");
   }
 
@@ -93,7 +126,6 @@ function getDaysUntil(date, today) {
   const current = Date.parse(`${today}T00:00:00Z`);
   return Math.round((target - current) / 86400000);
 }
-
 
 function getBusinessDaysElapsed(startDate, endDate) {
   if (!startDate || !endDate) return 0;
@@ -123,9 +155,7 @@ function getBusinessDaysElapsed(startDate, endDate) {
 }
 
 function buildApplicationSummary(pages) {
-  const counts = Object.fromEntries(
-    STATUSES.map(status => [status, 0])
-  );
+  const counts = Object.fromEntries(STATUSES.map((status) => [status, 0]));
 
   let unclassified = 0;
 
@@ -139,9 +169,7 @@ function buildApplicationSummary(pages) {
     }
   }
 
-  const lines = STATUSES.map(
-    status => `• ${status}: ${counts[status]}`
-  );
+  const lines = STATUSES.map((status) => `• ${status}: ${counts[status]}`);
 
   if (unclassified > 0) {
     lines.push(`• Unclassified / missing status: ${unclassified}`);
@@ -156,7 +184,7 @@ function buildApplicationSummary(pages) {
 
 function buildFollowUpSummary(pages, today) {
   const followUps = pages
-    .map(page => {
+    .map((page) => {
       const properties = page.properties;
 
       const company =
@@ -184,18 +212,15 @@ function buildFollowUpSummary(pages, today) {
     .sort((a, b) => a.daysUntil - b.daysUntil);
 
   const sections = [
-    ["OVERDUE", followUps.filter(item => item.daysUntil < 0)],
-    ["DUE TODAY", followUps.filter(item => item.daysUntil === 0)],
-    [
-      "UPCOMING (NEXT 7 DAYS)",
-      followUps.filter(item => item.daysUntil > 0),
-    ],
+    ["OVERDUE", followUps.filter((item) => item.daysUntil < 0)],
+    ["DUE TODAY", followUps.filter((item) => item.daysUntil === 0)],
+    ["UPCOMING (NEXT 7 DAYS)", followUps.filter((item) => item.daysUntil > 0)],
   ];
 
   const message = sections
     .filter(([, entries]) => entries.length > 0)
     .map(([title, entries]) => {
-      const lines = entries.map(item => {
+      const lines = entries.map((item) => {
         const timing =
           item.daysUntil < 0
             ? `${Math.abs(item.daysUntil)} day(s) overdue`
@@ -216,8 +241,6 @@ function buildFollowUpSummary(pages, today) {
 
   return message || "No follow-ups due or upcoming within the next 7 days.";
 }
-
-
 
 function buildMissingFollowUpSummary(pages) {
   const closedStatuses = new Set([
@@ -256,12 +279,12 @@ function buildMissingFollowUpSummary(pages) {
   }
 
   return entries
-    .map(([status, applications]) =>
-      `**${status} (${applications.length})**\n${applications.join("\n")}`
+    .map(
+      ([status, applications]) =>
+        `**${status} (${applications.length})**\n${applications.join("\n")}`,
     )
     .join("\n\n");
 }
-
 
 function buildStaleApplicationsSummary(pages, today) {
   const closedStatuses = new Set([
@@ -273,7 +296,7 @@ function buildStaleApplicationsSummary(pages, today) {
   ]);
 
   const staleApplications = pages
-    .map(page => {
+    .map((page) => {
       const properties = page.properties;
       const status = getText(properties["Status"]);
 
@@ -285,10 +308,7 @@ function buildStaleApplicationsSummary(pages, today) {
 
       if (!referenceDate) return null;
 
-      const businessDays = getBusinessDaysElapsed(
-        referenceDate,
-        today
-      );
+      const businessDays = getBusinessDaysElapsed(referenceDate, today);
 
       if (businessDays < 7) return null;
 
@@ -310,12 +330,12 @@ function buildStaleApplicationsSummary(pages, today) {
 
   return [
     `Stale applications: ${staleApplications.length}`,
-    ...staleApplications.map(item =>
-      `• ${item.company} — ${item.role}\n  Status: ${item.status}\n  Last update: ${item.referenceDate} (${item.businessDays} business days ago)`
+    ...staleApplications.map(
+      (item) =>
+        `• ${item.company} — ${item.role}\n  Status: ${item.status}\n  Last update: ${item.referenceDate} (${item.businessDays} business days ago)`,
     ),
   ].join("\n\n");
 }
-
 
 async function sendToDiscord(embeds, today) {
   const response = await fetch(DISCORD_WEBHOOK_URL, {
@@ -331,12 +351,10 @@ async function sendToDiscord(embeds, today) {
 
   if (!response.ok) {
     throw new Error(
-      `Discord webhook error (${response.status}): ${await response.text()}`
+      `Discord webhook error (${response.status}): ${await response.text()}`,
     );
   }
 }
-
-
 
 async function main() {
   const today = getManilaToday();
@@ -371,8 +389,7 @@ async function main() {
   console.log(`Briefing sent. Applications: ${pages.length}`);
 }
 
-main().catch(error => {
+main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
-
