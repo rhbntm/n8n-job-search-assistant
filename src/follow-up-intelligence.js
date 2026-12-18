@@ -32,7 +32,7 @@ function businessDaysElapsed(startDate, endDate) {
 }
 
 function addBusinessDays(startDate, numberOfDays) {
-  if (typeof startDate !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate)) return null;
+  if (typeof startDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return null;
   const current = new Date(startDate + "T00:00:00Z");
   if (Number.isNaN(current.getTime()) || current.toISOString().slice(0, 10) !== startDate) return null;
   let added = 0;
@@ -45,7 +45,7 @@ function addBusinessDays(startDate, numberOfDays) {
 }
 
 function nextBusinessDay(date) {
-  if (typeof date !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return null;
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const current = new Date(date + "T00:00:00Z");
   if (Number.isNaN(current.getTime()) || current.toISOString().slice(0, 10) !== date) return null;
   while (current.getUTCDay() === 0 || current.getUTCDay() === 6) current.setUTCDate(current.getUTCDate() + 1);
