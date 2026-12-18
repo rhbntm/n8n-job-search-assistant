@@ -418,7 +418,10 @@ async function main() {
     }),
     today,
   );
-  const recommendationSummary = formatFollowUpRecommendations(recommendations);
+  const rawRecommendationSummary = formatFollowUpRecommendations(recommendations);
+  const recommendationSummary = rawRecommendationSummary.length > 3900
+    ? `${rawRecommendationSummary.slice(0, 3850)}\\n\\n… Recommendation list truncated to fit Discord's 4,096-character embed limit.`
+    : rawRecommendationSummary;
 
   const embeds = [
     {
