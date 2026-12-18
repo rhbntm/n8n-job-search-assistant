@@ -8,6 +8,9 @@ A GitHub Actions automation that checks internship and job application follow-up
 - Identifies overdue follow-ups.
 - Identifies follow-ups due today.
 - Identifies upcoming follow-ups within seven days.
+- Recommends next actions based on application status and contact history.
+- Calculates suggested follow-up dates using a seven-business-day threshold, excluding weekends.
+- Respects explicitly scheduled follow-up dates and never modifies Notion records.
 - Includes company, role, follow-up date, and next action.
 - Sends notifications through a Discord webhook.
 - Supports manual execution through GitHub Actions.
@@ -100,7 +103,7 @@ The workflow runs the recommendation-engine tests before sending the daily brief
 
 `node --test tests/*.test.js`
 
-Tests cover the seven-business-day threshold, weekend exclusion, last-contact precedence, scheduled follow-up precedence, missing reference dates, and closed applications.
+Tests cover the seven-business-day threshold, weekend exclusion, suggested-date calculation, last-contact precedence, scheduled follow-up precedence, missing reference dates, and closed applications.
 
 ## Manual Execution
 
