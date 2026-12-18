@@ -51,6 +51,15 @@ function recommendFollowUp(application, today) {
 
   const base = { company, role, status };
 
+  if (CLOSED_STATUSES.has(status)) {
+    return {
+      ...base,
+      action: "No action",
+      reason: "The application is already in a closed or completed state.",
+      priority: "None",
+    };
+  }
+
   // An explicitly scheduled follow-up always takes precedence over the
   // general status-based waiting rules.
   if (followUpDate) {
@@ -136,15 +145,6 @@ function recommendFollowUp(application, today) {
       action: "Review whether one final follow-up is worthwhile",
       reason: "The company has not replied; decide whether to close the application.",
       priority: "Review",
-    };
-  }
-
-  if (CLOSED_STATUSES.has(status)) {
-    return {
-      ...base,
-      action: "No action",
-      reason: "The application is already in a closed or completed state.",
-      priority: "None",
     };
   }
 
