@@ -1,0 +1,105 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  businessDaysElapsed,
+  recommendFollowUp,
+  buildFollowUpRecommendations,
+} = require("../src/follow-up-intelligence");
+
+test("counts business days and excludes weekends", () => {
+  // Friday to the following Monday is one business day.
+  assert.equal(businessDaysElapsed("2026-12-11", "2026-12-14"), 1);
+});
+
+test("recommends follow-up at exactly seven business days", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Submitted — awaiting response",
+    applicationDate: "2026-12-07",
+  }, "2026-12-16");
+
+  assert.equal(result.priority, "Follow up");
+  assert.equal(result.action, "Send a polite follow-up");
+  assert.equal(result.elapsedBusinessDays, 7);
+});
+
+test("does not recommend follow-up before seven business days", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Interview completed",
+    lastContact: "2026-12-14",
+  }, "2026-12-17");
+
+  assert.equal(result.priority, "Wait");
+  assert.equal(result.elapsedBusinessDays, 3);
+});
+
+test("uses last contact instead of application date", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Submitted — awaiting response",
+    applicationDate: "2026-12-01",
+    lastContact: "2026-12-14",
+  }, "2026-12-17");
+
+  assert.equal(result.priority, "Wait");
+  assert.equal(result.elapsedBusinessDays, 3);
+});
+
+test("explicit future follow-up date takes precedence over elapsed threshold", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Submitted — awaiting response",
+    applicationDate: "2026-12-01",
+    followUpDate: "2026-12-21",
+  }, "2026-12-17");
+
+  assert.equal(result.priority, "Wait");
+  assert.match(result.action, /2026-12-21/);
+});
+
+test("explicit overdue follow-up date takes precedence", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Interview completed",
+    applicationDate: "2026-12-01",
+    followUpDate: "2026-12-15",
+  }, "2026-12-17");
+
+  assert.equal(result.priority, "Follow up");
+  assert.equal(result.action, "Complete the overdue scheduled follow-up");
+});
+
+test("asks for a reference date when neither contact nor application date exists", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Submitted — awaiting response",
+  }, "2026-12-17");
+
+  assert.equal(result.priority, "Update record");
+});
+
+test("closed applications are excluded from recommendations", () => {
+  const results = buildFollowUpRecommendations([
+    { company: "Closed", status: "Rejected" },
+    { company: "Active", status: "Submitted — awaiting response", applicationDate: "2026-12-07" },
+  ], "2026-12-16");
+
+  assert.equal(results.length, 1);
+  assert.equal(results[0].company, "Active");
+});
+
+test("draft, unconfirmed submission, interview scheduling, offer, and status review have actions", () => {
+  const cases = [
+    ["Draft prepared — not confirmed sent", "Complete and submit the application"],
+    ["Submission unconfirmed", "Verify whether the application was successfully submitted"],
+    ["Interview invited / scheduling", "Respond and confirm interview arrangements"],
+    ["Offer received", "Review the offer and respond"],
+    ["Status to confirm", "Verify the application's current status"],
+  ];
+
+  for (const [status, expected] of cases) {
+    const result = recommendFollowUp({ status }, "2026-12-17");
+    assert.equal(result.action, expected);
+  }
+});
