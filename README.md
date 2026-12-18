@@ -46,7 +46,10 @@ GitHub Actions (Scheduled Trigger)
 │   └── workflows/
 │       └── daily-briefing.yml
 ├── src/
-│   └── briefing.js
+│   ├── briefing.js
+│   └── follow-up-intelligence.js
+├── tests/
+│   └── follow-up-intelligence.test.js
 ├── workflow.json
 ├── .gitignore
 └── README.md
@@ -90,6 +93,14 @@ The workflow uses this cron expression:
 This corresponds to 12:00 PM daily in the Asia/Manila timezone (UTC+8).
 
 GitHub Actions uses UTC for scheduled workflows.
+
+## Automated Tests
+
+The workflow runs the recommendation-engine tests before sending the daily briefing:
+
+`node --test tests/*.test.js`
+
+Tests cover the seven-business-day threshold, weekend exclusion, last-contact precedence, scheduled follow-up precedence, missing reference dates, and closed applications.
 
 ## Manual Execution
 
