@@ -1,3 +1,5 @@
+const { buildFollowUpRecommendations, formatFollowUpRecommendations } = require("./follow-up-intelligence");
+
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
 const NOTION_DATA_SOURCE_ID = process.env.NOTION_DATA_SOURCE_ID;
 const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
@@ -401,6 +403,22 @@ async function main() {
   const followUpSummary = buildFollowUpSummary(pages, today);
   const missingFollowUpSummary = buildMissingFollowUpSummary(pages);
   const staleApplicationsSummary = buildStaleApplicationsSummary(pages, today);
+  const recommendations = buildFollowUpRecommendations(
+    pages.map((page) => {
+      const properties = page.properties;
+      return {
+        company: getText(properties["Company / Program"]) || "Unnamed application",
+        role: getText(properties["Role"]),
+        status: getText(properties["Status"]) || "Status missing",
+        nextAction: getText(properties["Next Action"]),
+        followUpDate: getDate(properties["Next Follow-up"], "Next Follow-up"),
+        lastContact: getDate(properties["Last Contact"], "Last Contact"),
+        applicationDate: getDate(properties["Application Date"], "Application Date"),
+      };
+    }),
+    today,
+  );
+  const recommendationSummary = formatFollowUpRecommendations(recommendations);
 
   const embeds = [
     {
@@ -418,6 +436,10 @@ async function main() {
     {
       title: "STALE APPLICATIONS (7+ BUSINESS DAYS)",
       description: staleApplicationsSummary,
+    },
+    {
+      title: "FOLLOW-UP RECOMMENDATIONS",
+      description: recommendationSummary,
     },
   ];
 
