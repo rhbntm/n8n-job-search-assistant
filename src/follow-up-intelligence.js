@@ -31,6 +31,26 @@ function businessDaysElapsed(startDate, endDate) {
   return count;
 }
 
+function addBusinessDays(startDate, numberOfDays) {
+  if (typeof startDate !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate)) return null;
+  const current = new Date(startDate + "T00:00:00Z");
+  if (Number.isNaN(current.getTime()) || current.toISOString().slice(0, 10) !== startDate) return null;
+  let added = 0;
+  while (added < numberOfDays) {
+    current.setUTCDate(current.getUTCDate() + 1);
+    const day = current.getUTCDay();
+    if (day !== 0 && day !== 6) added++;
+  }
+  return current.toISOString().slice(0, 10);
+}
+
+function nextBusinessDay(date) {
+  if (typeof date !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return null;
+  const current = new Date(date + "T00:00:00Z");
+  if (Number.isNaN(current.getTime()) || current.toISOString().slice(0, 10) !== date) return null;
+  while (current.getUTCDay() === 0 || current.getUTCDay() === 6) current.setUTCDate(current.getUTCDate() + 1);
+  return current.toISOString().slice(0, 10);
+}
 function daysUntil(date, today) {
   const target = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
   const current = Date.parse(`${today.slice(0, 10)}T00:00:00Z`);
@@ -79,6 +99,7 @@ function recommendFollowUp(application, today) {
         reason: `A follow-up is already scheduled in ${remaining} calendar day(s).`,
         priority: "Wait",
         followUpDate,
+        suggestedFollowUpDate: followUpDate,
       };
     }
     return {
@@ -91,6 +112,7 @@ function recommendFollowUp(application, today) {
         : "The scheduled follow-up is due today.",
       priority: "Follow up",
       followUpDate,
+      suggestedFollowUpDate: followUpDate,
     };
   }
 
@@ -160,6 +182,21 @@ function recommendFollowUp(application, today) {
     }
 
     const elapsed = businessDaysElapsed(referenceDate, today);
+    const thresholdDate = addBusinessDays(referenceDate, FOLLOW_UP_THRESHOLD);
+    const suggestedFollowUpDate = elapsed >= FOLLOW_UP_THRESHOLD
+      ? nextBusinessDay(today)
+      : thresholdDate;
+
+    if (!suggestedFollowUpDate) {
+      return {
+        ...base,
+        action: "Check the recorded contact or application date",
+        reason: "The reference date is invalid, so a follow-up date cannot be calculated.",
+        priority: "Update record",
+        referenceDate,
+      };
+    }
+
     if (elapsed >= FOLLOW_UP_THRESHOLD) {
       return {
         ...base,
@@ -168,6 +205,7 @@ function recommendFollowUp(application, today) {
         priority: "Follow up",
         elapsedBusinessDays: elapsed,
         referenceDate,
+        suggestedFollowUpDate,
       };
     }
 
@@ -178,6 +216,7 @@ function recommendFollowUp(application, today) {
       priority: "Wait",
       elapsedBusinessDays: elapsed,
       referenceDate,
+      suggestedFollowUpDate,
     };
   }
 
@@ -215,6 +254,7 @@ function formatFollowUpRecommendations(recommendations) {
     `• ${item.company} — ${item.role || "Role not specified"}`,
     `  Status: ${item.status}`,
     `  Recommendation: ${item.action}`,
+    ...(item.suggestedFollowUpDate ? [`  Suggested follow-up date: ${item.suggestedFollowUpDate}`] : []),
     `  Reason: ${item.reason}`,
   ].join("\n")).join("\n\n");
 }
@@ -222,6 +262,7 @@ function formatFollowUpRecommendations(recommendations) {
 module.exports = {
   FOLLOW_UP_THRESHOLD,
   businessDaysElapsed,
+  addBusinessDays,
   recommendFollowUp,
   buildFollowUpRecommendations,
   formatFollowUpRecommendations,
