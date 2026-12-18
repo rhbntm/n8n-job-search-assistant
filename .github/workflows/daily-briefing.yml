@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Run automated tests
+        run: node --test tests/*.test.js
+
       - name: Run daily briefing
         run: node src/briefing.js
         env:
