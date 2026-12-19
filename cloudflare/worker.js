@@ -58,14 +58,14 @@ function makeComponents(pageIndex, pageCount) {
           type: 2,
           style: 2,
           label: "Previous",
-          custom_id: "briefing:previous",
+          custom_id: `briefing:previous:${pageIndex}`,
           disabled: pageIndex === 0,
         },
         {
           type: 2,
           style: 2,
           label: "Next",
-          custom_id: "briefing:next",
+          custom_id: `briefing:next:${pageIndex}`,
           disabled: pageIndex === pageCount - 1,
         },
       ],
@@ -162,8 +162,9 @@ async function handleInteraction(request, body, env) {
     return jsonResponse({ error: "Unsupported interaction type." }, 400);
   }
 
-  const direction = interaction.data?.custom_id;
-  if (direction !== "briefing:previous" && direction !== "briefing:next") {
+  const [prefix, direction, pageText] = String(interaction.data?.custom_id ?? "").split(":");
+  const buttonPage = Number(pageText);
+  if (prefix !== "briefing" || !["previous", "next"].includes(direction) || !Number.isInteger(buttonPage)) {
     return jsonResponse({ error: "Unknown button." }, 400);
   }
 
@@ -189,16 +190,9 @@ async function handleInteraction(request, body, env) {
     return jsonResponse({ error: "Stored briefing data is invalid." }, 500);
   }
 
-  const currentPage = Number.isInteger(state.currentPage) ? state.currentPage : 0;
   const nextPage = Math.max(
     0,
-    Math.min(pages.length - 1, currentPage + (direction === "briefing:next" ? 1 : -1)),
-  );
-
-  await env.BRIEFINGS.put(
-    messageId,
-    JSON.stringify({ pages, currentPage: nextPage }),
-    { expirationTtl: PAGE_TTL_SECONDS },
+    Math.min(pages.length - 1, buttonPage + (direction === "next" ? 1 : -1)),
   );
 
   return jsonResponse({
