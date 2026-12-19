@@ -13,6 +13,7 @@ A GitHub Actions automation that checks internship and job application follow-up
 - Respects explicitly scheduled follow-up dates and never modifies Notion records.
 - Includes company, role, follow-up date, and next action.
 - Sends notifications through a Discord webhook.
+- Splits long summaries and recommendation lists across multiple Discord messages instead of truncating them; each message stays within Discord's embed count and text limits.
 - Supports manual execution through GitHub Actions.
 - Reads Notion records without modifying them.
 
@@ -103,7 +104,7 @@ The workflow runs the recommendation-engine tests before sending the daily brief
 
 `node --test tests/*.test.js`
 
-Tests cover the seven-business-day threshold, weekend exclusion, suggested-date calculation, last-contact precedence, scheduled follow-up precedence, missing reference dates, and closed applications.
+Tests cover the seven-business-day threshold, weekend exclusion, suggested-date calculation, last-contact precedence, scheduled follow-up precedence, missing reference dates, closed applications, and Discord embed pagination/limits.
 
 ## Manual Execution
 
