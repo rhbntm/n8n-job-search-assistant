@@ -108,20 +108,22 @@ async function handlePublish(request, env) {
   }
 
   const firstEmbeds = payload.pages[0].map((embed) => withPageFooter(embed, 0, payload.pages.length));
-  const webhookUrl = new URL(env.DISCORD_WEBHOOK_URL);
-  webhookUrl.searchParams.set("wait", "true");
-  webhookUrl.searchParams.set("with_components", "true");
-
-  const discordResponse = await fetch(webhookUrl, {
+  const discordResponse = await fetch(
+    `https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`,
+    {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
+    },
     body: JSON.stringify({
       content: payload.content,
       embeds: firstEmbeds,
       components: makeComponents(0, payload.pages.length),
       allowed_mentions: { parse: [] },
     }),
-  });
+    },
+  );
 
   if (!discordResponse.ok) {
     return jsonResponse(
