@@ -378,27 +378,36 @@ function buildStaleApplicationsSummary(pages, today) {
 }
 
 async function sendToDiscord(embeds, today) {
-  const messages = buildDiscordMessages(embeds);
+  const publishUrl = process.env.CLOUDFLARE_PUBLISH_URL;
+  const publishSecret = process.env.CLOUDFLARE_PUBLISH_SECRET;
 
-  for (const [index, messageEmbeds] of messages.entries()) {
-    const suffix = messages.length > 1 ? ` (message ${index + 1}/${messages.length})` : "";
-    const response = await fetch(DISCORD_WEBHOOK_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        content: `JOB SEARCH DAILY BRIEFING — ${today}${suffix}`,
-        embeds: messageEmbeds,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(
-        `Discord webhook error on message ${index + 1}/${messages.length} (${response.status}): ${await response.text()}`,
-      );
-    }
+  if (!publishUrl || !publishSecret) {
+    throw new Error("Missing CLOUDFLARE_PUBLISH_URL or CLOUDFLARE_PUBLISH_SECRET.");
   }
+
+  const pages = buildDiscordMessages(embeds);
+  const response = await fetch(publishUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${publishSecret}`,
+    },
+    body: JSON.stringify({
+      content: `JOB SEARCH DAILY BRIEFING — ${today}`,
+      pages,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Cloudflare publish error (${response.status}): ${await response.text()}`,
+    );
+  }
+
+  const result = await response.json();
+  console.log(
+    `Interactive briefing published. Applications will be paged in Discord. Message ID: ${result.messageId}`,
+  );
 }
 
 async function main() {
