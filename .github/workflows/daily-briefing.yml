@@ -27,4 +27,5 @@ jobs:
         env:
           NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
           NOTION_DATA_SOURCE_ID: ${{ secrets.NOTION_DATA_SOURCE_ID }}
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CLOUDFLARE_PUBLISH_URL: ${{ secrets.CLOUDFLARE_PUBLISH_URL }}
+          CLOUDFLARE_PUBLISH_SECRET: ${{ secrets.CLOUDFLARE_PUBLISH_SECRET }}
