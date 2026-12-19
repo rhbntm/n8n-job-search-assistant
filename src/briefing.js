@@ -3,9 +3,7 @@ const { buildDiscordMessages } = require("./discord-embeds");
 
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
 const NOTION_DATA_SOURCE_ID = process.env.NOTION_DATA_SOURCE_ID;
-const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
-
-if (!NOTION_API_KEY || !NOTION_DATA_SOURCE_ID || !DISCORD_WEBHOOK_URL) {
+if (!NOTION_API_KEY || !NOTION_DATA_SOURCE_ID) {
   throw new Error("Missing required environment variables.");
 }
 
