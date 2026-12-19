@@ -51,9 +51,11 @@ GitHub Actions (Scheduled Trigger)
 │       └── daily-briefing.yml
 ├── src/
 │   ├── briefing.js
-│   └── follow-up-intelligence.js
+│   ├── follow-up-intelligence.js
+│   └── discord-embeds.js
 ├── tests/
-│   └── follow-up-intelligence.test.js
+│   ├── follow-up-intelligence.test.js
+│   └── discord-embeds.test.js
 ├── workflow.json
 ├── .gitignore
 └── README.md
