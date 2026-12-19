@@ -1,4 +1,5 @@
 const { buildFollowUpRecommendations, formatFollowUpRecommendations } = require("./follow-up-intelligence");
+const { buildDiscordMessages } = require("./discord-embeds");
 
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
 const NOTION_DATA_SOURCE_ID = process.env.NOTION_DATA_SOURCE_ID;
@@ -377,21 +378,26 @@ function buildStaleApplicationsSummary(pages, today) {
 }
 
 async function sendToDiscord(embeds, today) {
-  const response = await fetch(DISCORD_WEBHOOK_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      content: `JOB SEARCH DAILY BRIEFING — ${today}`,
-      embeds,
-    }),
-  });
+  const messages = buildDiscordMessages(embeds);
 
-  if (!response.ok) {
-    throw new Error(
-      `Discord webhook error (${response.status}): ${await response.text()}`,
-    );
+  for (const [index, messageEmbeds] of messages.entries()) {
+    const suffix = messages.length > 1 ? ` (message ${index + 1}/${messages.length})` : "";
+    const response = await fetch(DISCORD_WEBHOOK_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        content: `JOB SEARCH DAILY BRIEFING — ${today}${suffix}`,
+        embeds: messageEmbeds,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Discord webhook error on message ${index + 1}/${messages.length} (${response.status}): ${await response.text()}`,
+      );
+    }
   }
 }
 
@@ -418,10 +424,7 @@ async function main() {
     }),
     today,
   );
-  const rawRecommendationSummary = formatFollowUpRecommendations(recommendations);
-  const recommendationSummary = rawRecommendationSummary.length > 3900
-    ? `${rawRecommendationSummary.slice(0, 3850)}\\n\\n… Recommendation list truncated to fit Discord's 4,096-character embed limit.`
-    : rawRecommendationSummary;
+  const recommendationSummary = formatFollowUpRecommendations(recommendations);
 
   const embeds = [
     {
