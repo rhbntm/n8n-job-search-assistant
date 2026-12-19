@@ -25,6 +25,11 @@ async function verifyDiscordRequest(request, body, publicKeyHex) {
     return false;
   }
 
+  const timestampSeconds = Number(timestamp);
+  if (!Number.isFinite(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 300) {
+    return false;
+  }
+
   try {
     const key = await crypto.subtle.importKey(
       "raw",
@@ -97,12 +102,12 @@ async function handlePublish(request, env) {
     !Array.isArray(payload.pages) ||
     payload.pages.length < 1 ||
     payload.pages.length > 25 ||
-    payload.pages.some((page) => !page || typeof page !== "object" || Array.isArray(page))
+    payload.pages.some((page) => !Array.isArray(page) || page.length < 1 || page.length > 10 || page.some((embed) => !embed || typeof embed !== "object" || Array.isArray(embed)))
   ) {
     return jsonResponse({ error: "Expected content and between 1 and 25 embed pages." }, 400);
   }
 
-  const firstEmbed = withPageFooter(payload.pages[0], 0, payload.pages.length);
+  const firstEmbeds = payload.pages[0].map((embed) => withPageFooter(embed, 0, payload.pages.length));
   const webhookUrl = new URL(env.DISCORD_WEBHOOK_URL);
   webhookUrl.searchParams.set("wait", "true");
   webhookUrl.searchParams.set("with_components", "true");
@@ -112,7 +117,7 @@ async function handlePublish(request, env) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       content: payload.content,
-      embeds: [firstEmbed],
+      embeds: firstEmbeds,
       components: makeComponents(0, payload.pages.length),
       allowed_mentions: { parse: [] },
     }),
@@ -197,7 +202,7 @@ async function handleInteraction(request, body, env) {
   return jsonResponse({
     type: 7,
     data: {
-      embeds: [withPageFooter(pages[nextPage], nextPage, pages.length)],
+      embeds: pages[nextPage].map((embed) => withPageFooter(embed, nextPage, pages.length)),
       components: makeComponents(nextPage, pages.length),
       allowed_mentions: { parse: [] },
     },
