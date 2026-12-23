@@ -261,6 +261,7 @@ function formatFollowUpRecommendations(recommendations) {
 
 module.exports = {
   FOLLOW_UP_THRESHOLD,
+  CLOSED_STATUSES,
   businessDaysElapsed,
   addBusinessDays,
   recommendFollowUp,

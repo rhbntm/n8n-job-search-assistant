@@ -1,4 +1,7 @@
 const PAGE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const MAX_PAGES = 25;
+const MAX_EMBEDS_PER_PAGE = 10;
+const MAX_CONTENT_LENGTH = 2000;
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -7,10 +10,31 @@ function jsonResponse(body, status = 200) {
   });
 }
 
+function isValidPages(pages) {
+  return (
+    Array.isArray(pages) &&
+    pages.length >= 1 &&
+    pages.length <= MAX_PAGES &&
+    pages.every(
+      (page) =>
+        Array.isArray(page) &&
+        page.length >= 1 &&
+        page.length <= MAX_EMBEDS_PER_PAGE &&
+        page.every(
+          (embed) =>
+            embed &&
+            typeof embed === "object" &&
+            !Array.isArray(embed),
+        ),
+    )
+  );
+}
+
 function hexToBytes(hex) {
-  if (!/^[0-9a-f]{128}$/i.test(hex)) {
-    throw new Error("Discord public key must be a 32-byte hexadecimal value.");
+  if (typeof hex !== "string" || !/^[0-9a-f]{128}$/i.test(hex)) {
+    throw new Error("Expected a 64-byte hexadecimal signature.");
   }
+
   const bytes = new Uint8Array(64);
   for (let i = 0; i < 64; i++) {
     bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
@@ -21,23 +45,41 @@ function hexToBytes(hex) {
 async function verifyDiscordRequest(request, body, publicKeyHex) {
   const signatureHex = request.headers.get("X-Signature-Ed25519");
   const timestamp = request.headers.get("X-Signature-Timestamp");
-  if (!signatureHex || !timestamp || !/^[0-9a-f]{128}$/i.test(signatureHex)) {
+
+  if (
+    !signatureHex ||
+    !timestamp ||
+    !/^[0-9a-f]{128}$/i.test(signatureHex) ||
+    !/^\d{1,12}$/.test(timestamp)
+  ) {
     return false;
   }
 
   const timestampSeconds = Number(timestamp);
-  if (!Number.isFinite(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 300) {
+  if (
+    !Number.isSafeInteger(timestampSeconds) ||
+    Math.abs(Date.now() / 1000 - timestampSeconds) > 300
+  ) {
     return false;
   }
 
   try {
+    if (typeof publicKeyHex !== "string" || !/^[0-9a-f]{64}$/i.test(publicKeyHex)) {
+      return false;
+    }
+
+    const publicKey = Uint8Array.from(
+      publicKeyHex.match(/.{2}/g),
+      (byte) => Number.parseInt(byte, 16),
+    );
     const key = await crypto.subtle.importKey(
       "raw",
-      Uint8Array.from(publicKeyHex.match(/.{2}/g), (byte) => Number.parseInt(byte, 16)),
+      publicKey,
       { name: "Ed25519" },
       false,
       ["verify"],
     );
+
     return await crypto.subtle.verify(
       { name: "Ed25519" },
       key,
@@ -79,14 +121,46 @@ function withPageFooter(embed, pageIndex, pageCount) {
     ...embed,
     footer: {
       ...(embed.footer ?? {}),
-      text: [existing, `Page ${pageIndex + 1}/${pageCount}`].filter(Boolean).join(" • "),
+      text: [existing, `Page ${pageIndex + 1}/${pageCount}`]
+        .filter(Boolean)
+        .join(" • "),
     },
   };
 }
 
+async function deletePublishedMessage(messageId, env) {
+  try {
+    const response = await fetch(
+      `https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages/${messageId}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
+        },
+      },
+    );
+
+    if (!response.ok) {
+      console.error(
+        `Could not roll back Discord message ${messageId}: HTTP ${response.status}`,
+      );
+    }
+  } catch (error) {
+    console.error(`Could not roll back Discord message ${messageId}:`, error);
+  }
+}
+
 async function handlePublish(request, env) {
+  if (!env.PUBLISH_SECRET) {
+    return jsonResponse({ error: "Publish service is not configured." }, 500);
+  }
+
   if (request.headers.get("Authorization") !== `Bearer ${env.PUBLISH_SECRET}`) {
     return jsonResponse({ error: "Unauthorized" }, 401);
+  }
+
+  if (!env.DISCORD_CHANNEL_ID || !env.DISCORD_BOT_TOKEN || !env.BRIEFINGS) {
+    return jsonResponse({ error: "Publish service is not configured." }, 500);
   }
 
   let payload;
@@ -99,31 +173,41 @@ async function handlePublish(request, env) {
   if (
     !payload ||
     typeof payload.content !== "string" ||
-    !Array.isArray(payload.pages) ||
-    payload.pages.length < 1 ||
-    payload.pages.length > 25 ||
-    payload.pages.some((page) => !Array.isArray(page) || page.length < 1 || page.length > 10 || page.some((embed) => !embed || typeof embed !== "object" || Array.isArray(embed)))
+    payload.content.length > MAX_CONTENT_LENGTH ||
+    !isValidPages(payload.pages)
   ) {
-    return jsonResponse({ error: "Expected content and between 1 and 25 embed pages." }, 400);
+    return jsonResponse(
+      { error: "Expected content up to 2,000 characters and between 1 and 25 valid embed pages." },
+      400,
+    );
   }
 
-  const firstEmbeds = payload.pages[0].map((embed) => withPageFooter(embed, 0, payload.pages.length));
-  const discordResponse = await fetch(
-    `https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`,
-    {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
-    },
-    body: JSON.stringify({
-      content: payload.content,
-      embeds: firstEmbeds,
-      components: makeComponents(0, payload.pages.length),
-      allowed_mentions: { parse: [] },
-    }),
-    },
+  const firstEmbeds = payload.pages[0].map((embed) =>
+    withPageFooter(embed, 0, payload.pages.length),
   );
+
+  let discordResponse;
+  try {
+    discordResponse = await fetch(
+      `https://discord.com/api/v10/channels/${env.DISCORD_CHANNEL_ID}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
+        },
+        body: JSON.stringify({
+          content: payload.content,
+          embeds: firstEmbeds,
+          components: makeComponents(0, payload.pages.length),
+          allowed_mentions: { parse: [] },
+        }),
+      },
+    );
+  } catch (error) {
+    console.error("Discord publish request failed:", error);
+    return jsonResponse({ error: "Could not reach Discord to publish the briefing." }, 502);
+  }
 
   if (!discordResponse.ok) {
     return jsonResponse(
@@ -132,17 +216,44 @@ async function handlePublish(request, env) {
     );
   }
 
-  const message = await discordResponse.json();
-  await env.BRIEFINGS.put(
-    message.id,
-    JSON.stringify({ pages: payload.pages }),
-    { expirationTtl: PAGE_TTL_SECONDS },
-  );
+  let message;
+  try {
+    message = await discordResponse.json();
+  } catch {
+    return jsonResponse({ error: "Discord returned an invalid publish response." }, 502);
+  }
 
-  return jsonResponse({ ok: true, messageId: message.id, pageCount: payload.pages.length });
+  if (!message || typeof message.id !== "string" || !message.id) {
+    return jsonResponse({ error: "Discord publish response did not include a message ID." }, 502);
+  }
+
+  try {
+    await env.BRIEFINGS.put(
+      message.id,
+      JSON.stringify({ pages: payload.pages }),
+      { expirationTtl: PAGE_TTL_SECONDS },
+    );
+  } catch (error) {
+    console.error("Could not store briefing pagination data:", error);
+    await deletePublishedMessage(message.id, env);
+    return jsonResponse(
+      { error: "Could not save pagination data. The published message was rolled back." },
+      502,
+    );
+  }
+
+  return jsonResponse({
+    ok: true,
+    messageId: message.id,
+    pageCount: payload.pages.length,
+  });
 }
 
 async function handleInteraction(request, body, env) {
+  if (!env.DISCORD_PUBLIC_KEY || !env.BRIEFINGS) {
+    return jsonResponse({ error: "Interaction service is not configured." }, 500);
+  }
+
   if (!(await verifyDiscordRequest(request, body, env.DISCORD_PUBLIC_KEY))) {
     return jsonResponse({ error: "Invalid request signature." }, 401);
   }
@@ -162,18 +273,34 @@ async function handleInteraction(request, body, env) {
     return jsonResponse({ error: "Unsupported interaction type." }, 400);
   }
 
-  const [prefix, direction, pageText] = String(interaction.data?.custom_id ?? "").split(":");
-  const buttonPage = Number(pageText);
-  if (prefix !== "briefing" || !["previous", "next"].includes(direction) || !Number.isInteger(buttonPage)) {
+  const customId = interaction.data?.custom_id;
+  const match =
+    typeof customId === "string" &&
+    customId.match(/^briefing:(previous|next):(0|[1-9]\d*)$/);
+
+  if (!match) {
     return jsonResponse({ error: "Unknown button." }, 400);
   }
 
+  const direction = match[1];
+  const buttonPage = Number(match[2]);
+  if (!Number.isSafeInteger(buttonPage)) {
+    return jsonResponse({ error: "Invalid page index." }, 400);
+  }
+
   const messageId = interaction.message?.id;
-  if (!messageId) {
+  if (typeof messageId !== "string" || !messageId) {
     return jsonResponse({ error: "Missing message ID." }, 400);
   }
 
-  const stored = await env.BRIEFINGS.get(messageId);
+  let stored;
+  try {
+    stored = await env.BRIEFINGS.get(messageId);
+  } catch (error) {
+    console.error("Could not read briefing pagination data:", error);
+    return jsonResponse({ error: "Could not load briefing pagination data." }, 503);
+  }
+
   if (!stored) {
     return jsonResponse({
       type: 4,
@@ -184,9 +311,15 @@ async function handleInteraction(request, body, env) {
     });
   }
 
-  const state = JSON.parse(stored);
-  const pages = state.pages;
-  if (!Array.isArray(pages) || pages.length === 0) {
+  let state;
+  try {
+    state = JSON.parse(stored);
+  } catch {
+    return jsonResponse({ error: "Stored briefing data is invalid." }, 500);
+  }
+
+  const pages = state?.pages;
+  if (!isValidPages(pages)) {
     return jsonResponse({ error: "Stored briefing data is invalid." }, 500);
   }
 
@@ -198,7 +331,9 @@ async function handleInteraction(request, body, env) {
   return jsonResponse({
     type: 7,
     data: {
-      embeds: pages[nextPage].map((embed) => withPageFooter(embed, nextPage, pages.length)),
+      embeds: pages[nextPage].map((embed) =>
+        withPageFooter(embed, nextPage, pages.length),
+      ),
       components: makeComponents(nextPage, pages.length),
       allowed_mentions: { parse: [] },
     },
@@ -213,15 +348,20 @@ export default {
       return new Response("Method Not Allowed", { status: 405 });
     }
 
-    if (url.pathname === "/publish") {
-      return handlePublish(request, env);
-    }
+    try {
+      if (url.pathname === "/publish") {
+        return await handlePublish(request, env);
+      }
 
-    if (url.pathname === "/interactions") {
-      const body = await request.text();
-      return handleInteraction(request, body, env);
-    }
+      if (url.pathname === "/interactions") {
+        const body = await request.text();
+        return await handleInteraction(request, body, env);
+      }
 
-    return new Response("Not Found", { status: 404 });
+      return new Response("Not Found", { status: 404 });
+    } catch (error) {
+      console.error("Unhandled Worker request error:", error);
+      return jsonResponse({ error: "Internal Worker error." }, 500);
+    }
   },
 };

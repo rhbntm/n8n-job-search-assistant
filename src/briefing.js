@@ -1,4 +1,4 @@
-const { buildFollowUpRecommendations, formatFollowUpRecommendations } = require("./follow-up-intelligence");
+const { buildFollowUpRecommendations, formatFollowUpRecommendations, CLOSED_STATUSES } = require("./follow-up-intelligence");
 const { buildDiscordMessages } = require("./discord-embeds");
 
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
@@ -271,13 +271,7 @@ function buildFollowUpSummary(pages, today) {
 }
 
 function buildMissingFollowUpSummary(pages) {
-  const closedStatuses = new Set([
-    "Offer accepted",
-    "Offer declined",
-    "Rejected",
-    "Withdrawn / closed",
-    "Did not reply",
-  ]);
+  const closedStatuses = CLOSED_STATUSES;
 
   const groups = {};
 
@@ -318,13 +312,7 @@ function buildMissingFollowUpSummary(pages) {
 }
 
 function buildStaleApplicationsSummary(pages, today) {
-  const closedStatuses = new Set([
-    "Offer accepted",
-    "Offer declined",
-    "Rejected",
-    "Withdrawn / closed",
-    "Did not reply",
-  ]);
+  const closedStatuses = CLOSED_STATUSES;
 
   const staleApplications = pages
     .map((page) => {
