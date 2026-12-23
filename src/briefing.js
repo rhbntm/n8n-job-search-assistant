@@ -1,4 +1,4 @@
-const { buildFollowUpRecommendations, formatFollowUpRecommendations, CLOSED_STATUSES } = require("./follow-up-intelligence");
+const { buildFollowUpRecommendations, formatFollowUpRecommendations, formatFollowUpOverview, CLOSED_STATUSES } = require("./follow-up-intelligence");
 const { buildDiscordMessages } = require("./discord-embeds");
 
 const NOTION_API_KEY = process.env.NOTION_API_KEY;
@@ -146,12 +146,6 @@ function getManilaToday() {
   }).format(new Date());
 }
 
-function getDaysUntil(date, today) {
-  const target = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
-  const current = Date.parse(`${today}T00:00:00Z`);
-  return Math.round((target - current) / 86400000);
-}
-
 function getBusinessDaysElapsed(startDate, endDate) {
   if (!startDate || !endDate) return 0;
 
@@ -205,69 +199,6 @@ function buildApplicationSummary(pages) {
     `Total applications: ${pages.length}`,
     ...lines,
   ].join("\n");
-}
-
-function buildFollowUpSummary(pages, today) {
-  const followUps = pages
-    .map((page) => {
-      const properties = page.properties;
-
-      const company =
-        getText(properties["Company / Program"]) || "Unnamed application";
-
-      const role = getText(properties["Role"]);
-      const nextAction = getText(properties["Next Action"]);
-      const followUpDate = getDate(
-        properties["Next Follow-up"],
-        "Next Follow-up",
-      );
-
-      if (!followUpDate) return null;
-
-      const daysUntil = getDaysUntil(followUpDate, today);
-
-      if (daysUntil > 7) return null;
-
-      return {
-        company,
-        role,
-        nextAction,
-        followUpDate,
-        daysUntil,
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.daysUntil - b.daysUntil);
-
-  const sections = [
-    ["OVERDUE", followUps.filter((item) => item.daysUntil < 0)],
-    ["DUE TODAY", followUps.filter((item) => item.daysUntil === 0)],
-    ["UPCOMING (NEXT 7 DAYS)", followUps.filter((item) => item.daysUntil > 0)],
-  ];
-
-  const message = sections
-    .filter(([, entries]) => entries.length > 0)
-    .map(([title, entries]) => {
-      const lines = entries.map((item) => {
-        const timing =
-          item.daysUntil < 0
-            ? `${Math.abs(item.daysUntil)} day(s) overdue`
-            : item.daysUntil === 0
-              ? "Today"
-              : `In ${item.daysUntil} day(s)`;
-
-        return [
-          `• ${item.company} (${item.role || "Role not specified"})`,
-          `  ${timing} — ${item.followUpDate}`,
-          `  Action: ${item.nextAction || "No action specified"}`,
-        ].join("\n");
-      });
-
-      return `${title}\n${lines.join("\n")}`;
-    })
-    .join("\n\n");
-
-  return message || "No follow-ups due or upcoming within the next 7 days.";
 }
 
 function buildMissingFollowUpSummary(pages) {
@@ -401,7 +332,6 @@ async function main() {
   const pages = await getAllApplications();
 
   const applicationSummary = buildApplicationSummary(pages);
-  const followUpSummary = buildFollowUpSummary(pages, today);
   const missingFollowUpSummary = buildMissingFollowUpSummary(pages);
   const staleApplicationsSummary = buildStaleApplicationsSummary(pages, today);
   const recommendations = buildFollowUpRecommendations(
@@ -419,6 +349,7 @@ async function main() {
     }),
     today,
   );
+  const followUpSummary = formatFollowUpOverview(recommendations, today);
   const recommendationSummary = formatFollowUpRecommendations(recommendations);
 
   const embeds = [
