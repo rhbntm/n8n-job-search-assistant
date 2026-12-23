@@ -146,3 +146,21 @@ test("uses the existing scheduled date as the suggested date", () => {
 
   assert.equal(result.suggestedFollowUpDate, "2026-12-23");
 });
+
+
+test("keeps Did not reply visible for review instead of treating it as closed", () => {
+  const result = recommendFollowUp({
+    company: "Example",
+    status: "Did not reply",
+  }, "2026-12-23");
+
+  assert.equal(result.priority, "Review");
+  assert.equal(result.action, "Review whether one final follow-up is worthwhile");
+});
+
+test("does not recommend action for terminal statuses", () => {
+  for (const status of ["Offer accepted", "Offer declined", "Rejected", "Withdrawn / closed"]) {
+    const result = recommendFollowUp({ status }, "2026-12-23");
+    assert.equal(result.priority, "None", status);
+  }
+});
