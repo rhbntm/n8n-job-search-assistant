@@ -186,17 +186,38 @@ async function signedInteractionRequest(interaction, keyPair, publicKeyHex) {
 }
 
 test("rejects interaction requests with invalid signatures", async () => {
-  const worker = loadWorker();
-  const request = new Request("https://worker.test/interactions", {
-    method: "POST",
-    headers: {
-      "X-Signature-Ed25519": "0".repeat(128),
-      "X-Signature-Timestamp": String(Math.floor(Date.now() / 1000)),
-    },
-    body: JSON.stringify({ type: 1 }),
-  });
+  const keyPair = await webcrypto.subtle.generateKey(
+    { name: "Ed25519" },
+    true,
+    ["sign", "verify"],
+  );
+  const publicKey = new Uint8Array(
+    await webcrypto.subtle.exportKey("raw", keyPair.publicKey),
+  );
+  const publicKeyHex = Array.from(publicKey)
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 
-  const response = await worker.fetch(request, makeEnv());
+  const validRequest = await signedInteractionRequest(
+    { type: 1 },
+    keyPair,
+    publicKeyHex,
+  );
+  const headers = new Headers(validRequest.headers);
+  const signature = headers.get("X-Signature-Ed25519");
+  const corruptedSignature = `${signature[0] === "0" ? "1" : "0"}${signature.slice(1)}`;
+  headers.set("X-Signature-Ed25519", corruptedSignature);
+
+  const request = new Request(validRequest.url, {
+    method: "POST",
+    headers,
+    body: await validRequest.text(),
+  });
+  const response = await loadWorker().fetch(
+    request,
+    makeEnv({ DISCORD_PUBLIC_KEY: publicKeyHex }),
+  );
+
   assert.equal(response.status, 401);
 });
 
