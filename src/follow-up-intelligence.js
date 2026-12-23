@@ -245,6 +245,47 @@ function buildFollowUpRecommendations(applications, today) {
     });
 }
 
+function formatFollowUpOverview(recommendations, today) {
+  const followUps = recommendations
+    .filter((item) => item.suggestedFollowUpDate)
+    .map((item) => ({
+      ...item,
+      daysUntil: daysUntil(item.suggestedFollowUpDate, today),
+    }))
+    .filter((item) => item.daysUntil !== null && item.daysUntil <= 7)
+    .sort((a, b) => a.daysUntil - b.daysUntil);
+
+  const sections = [
+    ["OVERDUE", followUps.filter((item) => item.daysUntil < 0)],
+    ["DUE TODAY", followUps.filter((item) => item.daysUntil === 0)],
+    ["UPCOMING (NEXT 7 DAYS)", followUps.filter((item) => item.daysUntil > 0)],
+  ];
+
+  const message = sections
+    .filter(([, entries]) => entries.length > 0)
+    .map(([title, entries]) => {
+      const lines = entries.map((item) => {
+        const timing =
+          item.daysUntil < 0
+            ? `${Math.abs(item.daysUntil)} day(s) overdue`
+            : item.daysUntil === 0
+              ? "Today"
+              : `In ${item.daysUntil} day(s)`;
+
+        return [
+          `• ${item.company} (${item.role || "Role not specified"})`,
+          `  ${timing} — ${item.suggestedFollowUpDate}`,
+          `  Action: ${item.action}`,
+        ].join("\n");
+      });
+
+      return `${title}\n${lines.join("\n")}`;
+    })
+    .join("\n\n");
+
+  return message || "No follow-ups due or upcoming within the next 7 days.";
+}
+
 function formatFollowUpRecommendations(recommendations) {
   if (recommendations.length === 0) {
     return "No applications currently require a follow-up recommendation.";
@@ -266,5 +307,6 @@ module.exports = {
   addBusinessDays,
   recommendFollowUp,
   buildFollowUpRecommendations,
+  formatFollowUpOverview,
   formatFollowUpRecommendations,
 };

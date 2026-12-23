@@ -164,3 +164,59 @@ test("does not recommend action for terminal statuses", () => {
     assert.equal(result.priority, "None", status);
   }
 });
+
+
+test("follow-up overview uses calculated recommendation dates for due and upcoming actions", () => {
+  const { formatFollowUpOverview } = require("../src/follow-up-intelligence");
+  const recommendations = [
+    {
+      company: "Overdue Co.",
+      role: "Intern",
+      action: "Complete the overdue scheduled follow-up",
+      suggestedFollowUpDate: "2026-12-22",
+    },
+    {
+      company: "Today Co.",
+      role: "QA Intern",
+      action: "Send a polite follow-up",
+      suggestedFollowUpDate: "2026-12-23",
+    },
+    {
+      company: "Upcoming Co.",
+      role: "IT Intern",
+      action: "Wait until the scheduled follow-up",
+      suggestedFollowUpDate: "2026-12-25",
+    },
+    {
+      company: "Outside Window Co.",
+      role: "Developer Intern",
+      action: "Wait until the scheduled follow-up",
+      suggestedFollowUpDate: "2026-12-31",
+    },
+    {
+      company: "No Date Co.",
+      role: "Intern",
+      action: "Record the application date",
+    },
+  ];
+
+  const summary = formatFollowUpOverview(recommendations, "2026-12-23");
+  assert.match(summary, /OVERDUE/);
+  assert.match(summary, /Overdue Co\./);
+  assert.match(summary, /DUE TODAY/);
+  assert.match(summary, /Today Co\./);
+  assert.match(summary, /UPCOMING \(NEXT 7 DAYS\)/);
+  assert.match(summary, /Upcoming Co\./);
+  assert.doesNotMatch(summary, /Outside Window Co\./);
+  assert.doesNotMatch(summary, /No Date Co\./);
+});
+
+test("follow-up overview reports empty only when no recommendation dates are within seven days", () => {
+  const { formatFollowUpOverview } = require("../src/follow-up-intelligence");
+  const summary = formatFollowUpOverview([
+    { company: "Later Co.", suggestedFollowUpDate: "2027-01-10" },
+    { company: "No Date Co." },
+  ], "2026-12-23");
+
+  assert.equal(summary, "No follow-ups due or upcoming within the next 7 days.");
+});
